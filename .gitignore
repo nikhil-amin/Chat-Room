@@ -1,0 +1,6 @@
+node_modules/
+cdk.out/
+*.tsbuildinfo
+.DS_Store
+# Your own deploy settings (deploy/settings.example.env shows what goes in it)
+deploy/settings.env

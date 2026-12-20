@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""A pretend AWS CLI for testing the scripts in deploy/ without an AWS account.
+
+It keeps a small JSON file of what "exists" (FAKE_AWS_STATE), answers the calls the scripts make
+the way the real CLI does, and appends every call to FAKE_AWS_LOG so the tests can check them.
+fake-npx (the pretend AWS CDK) writes the stacks into the same file.
+"""
+import json
+import os
+import sys
+
+ACCOUNT = "123456789012"
+STATE_FILE = os.environ["FAKE_AWS_STATE"]
+LOG_FILE = os.environ.get("FAKE_AWS_LOG")
+FLAGS = {"--set-as-default", "--no-enable-auto-sub-domain", "--with-decryption"}
+MULTI = {"--tags", "--names"}
+
+
+def empty():
+    return {"oidc": [], "stacks": {}, "apps": {}, "buckets": {}, "tables": {}}
+
+
+def load():
+    try:
+        with open(STATE_FILE) as f:
+            s = json.load(f)
+    except FileNotFoundError:
+        s = {}
+    for k, v in empty().items():
+        s.setdefault(k, v)
+    return s
+
+
+def out(obj=None):
+    if obj is not None:
+        print(json.dumps(obj))
+
+
+def fail(code, op, msg):
+    sys.stderr.write(f"An error occurred ({code}) when calling the {op} operation: {msg}\n")
+    sys.exit(254)
+
+
+def parse(args):
+    opts, pos, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("--") and a not in FLAGS:
+            vals = []
+            i += 1
+            while i < len(args) and not args[i].startswith("--") and (a in MULTI or not vals):
+                vals.append(args[i])
+                i += 1
+            opts[a[2:]] = vals if a in MULTI else (vals[0] if vals else "")
+            continue
+        if a.startswith("--"):
+            opts[a[2:]] = True
+        else:
+            pos.append(a)
+        i += 1
+    return opts, pos
+
+
+def main():
+    argv = sys.argv[1:]
+    if LOG_FILE:
+        with open(LOG_FILE, "a") as f:
+            f.write(json.dumps(argv) + "\n")
+    opts, pos = parse(argv)
+    service, op = pos[0], (pos[1] if len(pos) > 1 else "")
+    s = load()
+    result = handle(s, service, op, opts, pos)
+    with open(STATE_FILE, "w") as f:
+        json.dump(s, f)
+    out(result)
+
+
+def stack_or_fail(s, name, op):
+    if name not in s["stacks"]:
+        fail("ValidationError", op, f"Stack with id {name} does not exist")
+    return s["stacks"][name]
+
+
+def app_or_fail(s, app_id, op):
+    if app_id not in s["apps"]:
+        fail("NotFoundException", op, f"App {app_id} not found.")
+    return s["apps"][app_id]
+
+
+def handle(s, service, op, o, pos):
+    if service == "sts":
+        return {"Account": ACCOUNT, "Arn": f"arn:aws:iam::{ACCOUNT}:user/tester", "UserId": "AIDTEST"}
+
+    if service == "configure" and op == "export-credentials":
+        return {"Version": 1, "AccessKeyId": "ASIAFAKE", "SecretAccessKey": "fake-session-secret",
+                "SessionToken": "fake-session-token"}
+
+    if service == "cloudformation":
+        if op == "describe-stacks":
+            st = stack_or_fail(s, o["stack-name"], "DescribeStacks")
+            return {"Stacks": [{"StackName": o["stack-name"], "StackStatus": st["status"],
+                                "Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in st["outputs"].items()]}]}
+        if op == "describe-stack-resources":
+            st = stack_or_fail(s, o["stack-name"], "DescribeStackResources")
+            return {"StackResources": [{"ResourceType": t} for t in st.get("resources", [])]}
+        if op == "delete-stack":
+            st = s["stacks"].pop(o["stack-name"], None)
+            if st:
+                for app_id in st.get("apps", []):
+                    s["apps"].pop(app_id, None)
+                for arn in st.get("oidc", []):
+                    s["oidc"].remove(arn)
+                for table in st.get("tables", []):
+                    s["tables"].pop(table, None)
+            return None
+
+    if service == "amplify":
+        app = app_or_fail(s, o["app-id"], op)
+        if op == "create-deployment":
+            app["jobs"].append({"id": str(len(app["jobs"]) + 1), "status": "PENDING"})
+            return {"jobId": app["jobs"][-1]["id"],
+                    "zipUploadUrl": "https://fake-upload.example/site.zip?X-Amz-Signature=fake-signature"}
+        if op == "start-deployment":
+            job = next(j for j in app["jobs"] if j["id"] == o["job-id"])
+            job["status"] = os.environ.get("FAKE_AMPLIFY_RESULT", "SUCCEED")
+            return {"jobSummary": {"jobId": job["id"], "status": "RUNNING"}}
+        if op == "get-job":
+            job = next(j for j in app["jobs"] if j["id"] == o["job-id"])
+            return {"job": {"summary": {"jobId": job["id"], "status": job["status"]}}}
+        if op == "list-jobs":
+            return {"jobSummaries": [{"jobId": j["id"], "status": j["status"], "startTime": "2026-12-16T10:00:00Z"}
+                                     for j in reversed(app["jobs"])]}
+        if op == "get-domain-association":
+            if o["domain-name"] not in app["domains"]:
+                fail("NotFoundException", "GetDomainAssociation", "Domain not found")
+            return {"domainAssociation": app["domains"][o["domain-name"]]}
+        if op == "create-domain-association":
+            prefix = o["sub-domain-settings"].split(",")[0].split("=", 1)[1]
+            app["domains"][o["domain-name"]] = {
+                "domainName": o["domain-name"], "domainStatus": "PENDING_VERIFICATION",
+                "certificateVerificationDNSRecord": f"_abc123.{prefix}.{o['domain-name']}. CNAME _xyz789.acm-validations.aws.",
+                "subDomains": [{"subDomainSetting": {"prefix": prefix, "branchName": "main"},
+                                "dnsRecord": f"{prefix} CNAME d111abc.cloudfront.net"}]}
+            return {"domainAssociation": app["domains"][o["domain-name"]]}
+
+    if service == "dynamodb":
+        if op == "describe-table":
+            if o["table-name"] not in s["tables"]:
+                fail("ResourceNotFoundException", "DescribeTable", "Requested resource not found")
+            return {"Table": {"TableName": o["table-name"], "ItemCount": s["tables"][o["table-name"]]["items"]}}
+
+    if service == "s3api":
+        b = o.get("bucket")
+        if op == "head-bucket":
+            if b not in s["buckets"]:
+                fail("404", "HeadBucket", "Not Found")
+            return None
+        if op == "list-object-versions":
+            return {"Versions": [{"Key": k, "VersionId": "v1"} for k in s["buckets"][b]]}
+        if op == "delete-objects":
+            for obj in json.loads(o["delete"])["Objects"]:
+                s["buckets"][b].remove(obj["Key"])
+            return {}
+        if op == "delete-bucket":
+            if s["buckets"][b]:
+                fail("BucketNotEmpty", "DeleteBucket", "The bucket you tried to delete is not empty")
+            del s["buckets"][b]
+            return None
+
+    if service == "iam":
+        if op == "list-open-id-connect-providers":
+            return {"OpenIDConnectProviderList": [{"Arn": a} for a in s["oidc"]]}
+
+
+    sys.stderr.write(f"fake-aws: no fake for {service} {op}\n")
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

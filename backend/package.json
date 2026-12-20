@@ -1,0 +1,27 @@
+{
+  "name": "chat-room-backend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chat-Room's WebSocket backend: one AWS Lambda function behind an API Gateway WebSocket API, with a local dev server.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx src/dev-server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1194.0",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0",
+    "@types/aws-lambda": "^8.10.166",
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.2",
+    "ws": "^8.23.4"
+  }
+}

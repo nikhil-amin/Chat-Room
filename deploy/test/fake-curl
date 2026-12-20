@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""A pretend curl for the tests. It answers Cloudflare's DNS API from FAKE_CF_STATE, takes Amplify
+uploads (the address comes in a -K config file, like the real script sends it), and page checks: it
+serves back the config.js from the last upload. Every call's arguments go to FAKE_CURL_LOG;
+FAKE_CURL_DOWN makes page checks fail."""
+import json, os, re, sys, zipfile
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_CURL_LOG"], "a") as log:
+    log.write(json.dumps(args) + "\n")
+
+opts, url, i = {"headers": []}, None, 0
+while i < len(args):
+    a = args[i]
+    if a in ("-H", "-X", "--data", "-K", "--upload-file", "-o", "--retry", "--retry-delay", "--max-time"):
+        v = args[i + 1]
+        if a == "-H":
+            if v.startswith("@"):
+                with open(v[1:]) as f:
+                    v = f.read().strip()
+            opts["headers"].append(v)
+        else:
+            opts[a] = v
+        i += 2
+        continue
+    if not a.startswith("-"):
+        url = a
+    i += 1
+if "-K" in opts:
+    with open(opts["-K"]) as f:
+        url = re.search(r'url = "(.*)"', f.read()).group(1)
+
+if url.startswith("https://fake-upload.example/"):
+    size = os.path.getsize(opts["--upload-file"])
+    with zipfile.ZipFile(opts["--upload-file"]) as z:
+        files = sorted(z.namelist())
+        config = z.read("config.js").decode()
+    with open(os.environ["FAKE_CURL_LOG"] + ".config.js", "w") as f:
+        f.write(config)
+    with open(os.environ["FAKE_CURL_LOG"], "a") as log:
+        log.write(json.dumps({"uploaded": size, "url": url, "files": files}) + "\n")
+    sys.exit(0)
+
+if url.startswith("https://api.cloudflare.com/client/v4/"):
+    if f"Authorization: Bearer {os.environ.get('CLOUDFLARE_API_TOKEN')}" not in opts["headers"]:
+        sys.exit(22)
+    path = os.environ["FAKE_CF_STATE"]
+    try:
+        with open(path) as f:
+            records = json.load(f)
+    except FileNotFoundError:
+        records = {}
+    rest = url.split("/client/v4/", 1)[1]
+    method = opts.get("-X", "GET")
+    if rest.startswith("zones?name="):
+        result = [{"id": "zone1"}] if rest.endswith("=nikhilamin.com") else []
+    elif rest.startswith("zones/zone1/dns_records?"):
+        name = re.search(r"name=([^&]+)", rest).group(1)
+        result = [dict(r, id=i) for i, r in records.items() if r["name"] == name]
+    elif rest == "zones/zone1/dns_records" and method == "POST":
+        rid = f"rec{len(records) + 1}"
+        records[rid] = json.loads(opts["--data"])
+        result = records[rid]
+    elif rest.startswith("zones/zone1/dns_records/"):
+        rid = rest.rsplit("/", 1)[1]
+        if method == "PATCH":
+            records[rid] = json.loads(opts["--data"])
+        elif method == "DELETE":
+            del records[rid]
+        result = {"id": rid}
+    else:
+        sys.exit(f"fake-curl: no fake for {method} {rest}")
+    with open(path, "w") as f:
+        json.dump(records, f)
+    print(json.dumps({"success": True, "result": result}))
+    sys.exit(0)
+
+if os.environ.get("FAKE_CURL_DOWN"):
+    sys.exit(7)
+if url.endswith("/config.js"):
+    try:
+        with open(os.environ["FAKE_CURL_LOG"] + ".config.js") as f:
+            sys.stdout.write(f.read())
+    except FileNotFoundError:
+        sys.exit(22)
+sys.exit(0)

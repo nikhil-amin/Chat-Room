@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat Room</title>
+  <meta name="description" content="A small public chat room where messages show up for everyone instantly.">
+  <link rel="icon" href="avatar.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Chat Room</h1>
+    <p class="status" id="status" role="status" aria-live="polite">Connecting…</p>
+    <button type="button" class="sound" id="sound" aria-pressed="true" title="Sound for new messages">Sound on</button>
+  </header>
+
+  <main class="room">
+    <ol class="messages" id="messages" aria-live="polite" aria-label="Messages"></ol>
+    <p class="empty" id="empty" hidden>No messages yet. Say hello!</p>
+  </main>
+
+  <form class="composer" id="composer" autocomplete="off">
+    <label class="visually-hidden" for="name">Your name</label>
+    <input id="name" name="name" type="text" placeholder="Your name" maxlength="30" required>
+    <label class="visually-hidden" for="text">Message</label>
+    <textarea id="text" name="text" rows="1" placeholder="Write a message (Enter sends, Shift+Enter for a new line)" maxlength="1000" required></textarea>
+    <button type="submit" id="send">Send</button>
+    <p class="notice" id="notice" role="alert"></p>
+  </form>
+
+  <footer class="footer">
+    Made by <a href="https://nikhilamin.com">Nikhil Amin</a> ·
+    <a href="https://github.com/nikhil-amin/Chat-Room">Source on GitHub</a> ·
+    Messages are public and deleted after 30 days.
+  </footer>
+
+  <audio id="ding" src="notification.mp3" preload="auto"></audio>
+</body>
+</html>
