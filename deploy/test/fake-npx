@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""A pretend npx for the tests, standing in for the AWS CDK (npx --no-install cdk ...): bootstrap and
+deploy write stacks into FAKE_AWS_STATE. Each call is logged to FAKE_NPX_LOG with the settings the
+scripts pass in the environment."""
+import json, os, sys
+
+ACCOUNT = "123456789012"
+args = [a for a in sys.argv[1:] if a != "--no-install"]
+env = {k: os.environ.get(k) for k in ("SITE_DOMAIN", "GITHUB_REPO", "GITHUB_BRANCH",
+       "GITHUB_OIDC_PROVIDER_EXISTS", "CDK_DEFAULT_ACCOUNT", "CDK_DEFAULT_REGION", "AWS_ACCESS_KEY_ID",
+       "AWS_SESSION_TOKEN")}
+with open(os.environ["FAKE_NPX_LOG"], "a") as log:
+    log.write(json.dumps({"args": args, "cwd": os.path.basename(os.getcwd()), "env": env}) + "\n")
+
+if args[:1] != ["cdk"]:
+    sys.exit(f"fake-npx: no fake for {args}")
+if os.environ.get("FAKE_CDK_FAIL"):
+    sys.exit("fake-npx: cdk failed")
+
+path = os.environ["FAKE_AWS_STATE"]
+try:
+    with open(path) as f:
+        s = json.load(f)
+except FileNotFoundError:
+    s = {}
+for k in ("stacks", "apps", "buckets", "oidc", "tables"):
+    s.setdefault(k, {} if k != "oidc" else [])
+
+cmd = args[1]
+names = [a for a in args[2:] if not a.startswith("-") and a not in ("never", "broadening", "events")]
+if cmd == "bootstrap":
+    bucket = f"cdk-hnb659fds-assets-{ACCOUNT}-ap-southeast-2"
+    s["stacks"]["CDKToolkit"] = {"status": "CREATE_COMPLETE", "outputs": {"BucketName": bucket}}
+    s["buckets"][bucket] = ["asset-1.zip", "asset-2.json"]
+elif cmd == "deploy":
+    if "CDKToolkit" not in s["stacks"]:
+        sys.exit("fake-npx: this environment isn't bootstrapped")
+    for name in names:
+        old = s["stacks"].get(name)
+        st = {"status": "UPDATE_COMPLETE" if old else "CREATE_COMPLETE", "outputs": {}}
+        if name == "ChatRoom-Site":
+            s["app_counter"] = s.get("app_counter", 0) + (0 if old else 1)
+            app_id = (old or {}).get("apps", [None])[0] or f"d{s['app_counter']}fakeapp"
+            s["apps"].setdefault(app_id, {"jobs": [], "domains": {}})
+            st.update(apps=[app_id], outputs={"AppId": app_id, "SiteUrl": f"https://main.{app_id}.amplifyapp.com"})
+        elif name == "ChatRoom-Chat":
+            table = "ChatRoom-Chat-Messages-FAKE"
+            s["tables"].setdefault(table, {"items": 3})
+            s["tables"]["ChatRoom-Chat-Connections-FAKE"] = {"items": 0}
+            st.update(tables=["ChatRoom-Chat-Connections-FAKE", table], outputs={
+                "SocketUrl": "wss://abc123.execute-api.ap-southeast-2.amazonaws.com/live",
+                "FunctionName": "ChatRoom-Chat-ChatFunction-FAKE", "MessagesTable": table})
+        elif name == "ChatRoom-GitHubDeploy":
+            st["outputs"] = {"DeployRoleArn": f"arn:aws:iam::{ACCOUNT}:role/chat-room-github-deploy"}
+            arn = f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"
+            if os.environ.get("GITHUB_OIDC_PROVIDER_EXISTS") == "true":
+                st["resources"] = ["AWS::IAM::Role"]
+            else:
+                if arn in s["oidc"] and not (old and "oidc" in old):
+                    sys.exit("fake-npx: EntityAlreadyExists: the OIDC provider already exists")
+                if arn not in s["oidc"]:
+                    s["oidc"].append(arn)
+                st.update(resources=["Custom::AWSCDKOpenIdConnectProvider", "AWS::IAM::Role"], oidc=[arn])
+        s["stacks"][name] = st
+elif cmd != "synth":
+    sys.exit(f"fake-npx: no fake for cdk {cmd}")
+
+with open(path, "w") as f:
+    json.dump(s, f)

@@ -1,0 +1,56 @@
+name: Deploy
+
+# Puts the chat and the page online with deploy/deploy.sh after CI passes on master, or by hand from
+# the Actions tab. It signs in to AWS with GitHub's OIDC, so no AWS keys are stored in GitHub.
+#
+# It does nothing until these repository variables are set (deploy/setup.sh sets them for you) in
+# Settings > Secrets and variables > Actions > Variables. None of them is a secret:
+#   AWS_DEPLOY_ROLE_ARN   the role deploy/setup.sh made (ChatRoom-GitHubDeploy's DeployRoleArn)
+#   AWS_REGION            the AWS Region, ap-southeast-2 for Sydney
+#   SITE_DOMAIN           the page's own address, or none
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to AWS
+    if: >-
+      vars.AWS_DEPLOY_ROLE_ARN != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            infra/package-lock.json
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
+          role-session-name: chat-room-deploy
+      - name: Deploy the chat and the page
+        env:
+          REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
+          DOMAIN: ${{ vars.SITE_DOMAIN || 'none' }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: deploy/deploy.sh --yes --no-github

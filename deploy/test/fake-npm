@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A pretend npm for the tests: logs the call and the folder it ran in.
+printf '%s %s\n' "$(basename "$PWD")" "$*" >> "$FAKE_NPM_LOG"
