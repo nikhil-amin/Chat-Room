@@ -50,7 +50,7 @@ fi
 
 step "GitHub deploys"
 role="$(stack_output "$GITHUB_STACK" DeployRoleArn)"
-say "  ${role:+Through $role}${role:-Not set up}"
+if [[ -n "$role" ]]; then say "  Through $role"; else say "  Not set up"; fi
 
 step "Rough monthly cost"
 say "  About \$0 to \$1 while the room stays small. API Gateway bills per message and per connected"

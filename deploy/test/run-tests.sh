@@ -145,7 +145,9 @@ DOMAIN=$TEST_DOMAIN run "$SCRIPTS/status.sh"
 [[ "$(writes_since "$before")" == 0 ]] || fail "status changed something"
 said "$CHAT: UPDATE_COMPLETE"; said "WebSocket address: $SOCKET"; said "Messages kept"; said "Last deploy: "
 said "https://$TEST_DOMAIN: PENDING_VERIFICATION"
-pass "shows the stacks, the chat, the page and its address, and changes nothing"
+grep -qx '  Through arn:aws:iam::123456789012:role/chat-room-github-deploy' "$WORK/out.txt" \
+  || { cat "$WORK/out.txt" >&2; fail "the GitHub deploy role isn't printed once on its own line"; }
+pass "shows the stacks, the chat, the page, its address and the deploy role once, and changes nothing"
 
 echo "teardown.sh"
 before="$(lines "$FAKE_AWS_LOG")"
