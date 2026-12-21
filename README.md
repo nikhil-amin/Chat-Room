@@ -1,4 +1,4 @@
-# Chat-Room
+# <img src="web/logo.svg" width="36" alt=""> Chat-Room
 
 [![CI](https://github.com/nikhil-amin/Chat-Room/actions/workflows/ci.yml/badge.svg)](https://github.com/nikhil-amin/Chat-Room/actions/workflows/ci.yml)
 [![Deploy](https://github.com/nikhil-amin/Chat-Room/actions/workflows/deploy.yml/badge.svg)](https://github.com/nikhil-amin/Chat-Room/actions/workflows/deploy.yml)
@@ -61,7 +61,7 @@ becomes a problem, the next step is a sign-in.
 
 ## Project structure
 ```
-web/       the page: plain HTML, CSS and JavaScript
+web/       the page: plain HTML, CSS and JavaScript, plus the logo and icons
 backend/   the chat: one Lambda function for every WebSocket event, a local dev server, and tests
 infra/     the AWS setup in AWS CDK (TypeScript), and its tests
 deploy/    setup, deploy, status and teardown scripts, and the deployment guide
