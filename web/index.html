@@ -5,14 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chat Room</title>
   <meta name="description" content="A small public chat room where messages show up for everyone instantly.">
-  <link rel="icon" href="avatar.png">
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <meta name="theme-color" content="#f6f2e7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151a17" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="top">
-    <h1>Chat Room</h1>
+    <h1 class="brand">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <path fill-rule="evenodd" d="M20 6H44A14 14 0 0 1 58 20V34A14 14 0 0 1 44 48H20A14 14 0 0 1 6 34V20A14 14 0 0 1 20 6ZM25 41V23A7 7 0 0 1 39 23V41Z"/>
+        <path d="M13 44 9 58 23 47Z"/>
+        <circle cx="35" cy="33" r="1.9"/>
+      </svg>
+      <span>Chat <span class="brand-accent">Room</span></span>
+    </h1>
     <p class="status" id="status" role="status" aria-live="polite">Connecting…</p>
     <button type="button" class="sound" id="sound" aria-pressed="true" title="Sound for new messages">Sound on</button>
   </header>
